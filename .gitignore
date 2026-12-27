@@ -1,0 +1,10 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/big_clock
+Big Clock.app/

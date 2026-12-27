@@ -1,0 +1,12 @@
+Package {
+    name: "big_clock"
+    version: "0.1.0"
+    entry: "big_clock.main"
+    toolchain: "0.0.24"
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+    ffi: Ffi {
+        symbols: ["big_clock_*"]
+        common: Link { c_sources: ["mac.c"] }
+        macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
+    }
+}

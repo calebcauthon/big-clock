@@ -1,0 +1,226 @@
+/// A clock that fills its window and can keep the Mac awake, like `caffeinate`.
+namespace big_clock
+
+/// What the app needs from the computer. Tests swap in a fake one.
+service Mac {
+    fn epoch() -> u64
+    fn local() -> u64
+    /// 0 allows sleep, 1 keeps the Mac awake, 2 keeps the screen on too. Returns 0 if refused.
+    fn awake(mode: u32) -> u32
+}
+
+layer Mac.Live: Mac needs { MacC } {
+    fn epoch() -> u64 { MacC.epoch() }
+    fn local() -> u64 { MacC.local() }
+    fn awake(mode: u32) -> u32 { MacC.awake(mode) }
+}
+
+/// The C functions in `mac.c`.
+extern service MacC {
+    fn epoch() -> u64 = "big_clock_epoch"
+    fn local() -> u64 = "big_clock_local"
+    fn awake(mode: u32) -> u32 = "big_clock_awake"
+}
+
+const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const MONTHS: [str; 12] = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]
+/// Minutes the timer button steps through. 0 means no limit.
+const TIMERS: [u64; 5] = [0, 30, 60, 120, 240]
+
+@derive(Copy, Eq, Show)
+pub struct Stamp {
+    sec: u64 = 0, min: u64 = 0, hour: u64 = 0
+    weekday: u64 = 0, day: u64 = 1, month: u64 = 0, ms: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Tick, Awake, Screen, Timer, Hours, Seconds, Fullscreen }
+
+@derive(Copy)
+pub struct State {
+    now: Stamp = Stamp {}
+    epoch: u64 = 0
+    awake: bool = false
+    /// Whether staying awake also keeps the screen on.
+    screen: bool = true
+    timer: u64 = 0
+    /// When to allow sleep again, in seconds since 1970. 0 means never.
+    until: u64 = 0
+    refused: bool = false
+    h24: bool = false
+    seconds: bool = true
+}
+
+pub fn unpack(n: u64) -> Stamp {
+    Stamp {
+        sec: n & 63, min: (n >> 6) & 63, hour: (n >> 12) & 31
+        weekday: (n >> 17) & 7, day: (n >> 20) & 31, month: (n >> 25) & 15, ms: (n >> 29) & 1023
+    }
+}
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn time_text(t: Stamp, h24: bool, seconds: bool) -> str {
+    let hour = if h24 { two(t.hour) } else if t.hour % 12 == 0 { "12" } else { "${t.hour % 12}" }
+    if seconds { "$hour:${two(t.min)}:${two(t.sec)}" } else { "$hour:${two(t.min)}" }
+}
+
+pub fn date_text(t: Stamp, h24: bool) -> str {
+    let date = "${DAYS[t.weekday % 7]}, ${MONTHS[t.month % 12]} ${t.day}"
+    if h24 { date } else if t.hour < 12 { "AM  ·  $date" } else { "PM  ·  $date" }
+}
+
+pub fn left_text(secs: u64) -> str {
+    let mins = (secs + 59) / 60
+    if mins < 60 { "$mins min left" } else { "${mins / 60} h ${two(mins % 60)} min left" }
+}
+
+pub fn status_text(s: State) -> str {
+    if s.refused { return "Couldn't keep this computer awake" }
+    if !s.awake { return "Your Mac can sleep as usual" }
+    let what = if s.screen { "Keeping your Mac and screen awake" } else { "Keeping your Mac awake, screen can sleep" }
+    if s.until == 0 { what } else { "$what  ·  ${left_text(s.until.saturating_sub(s.epoch))}" }
+}
+
+fn timer_text(minutes: u64) -> str {
+    if minutes == 0 { "No time limit" } else if minutes < 60 { "For $minutes min" }
+    else if minutes == 60 { "For 1 hour" } else { "For ${minutes / 60} hours" }
+}
+
+/// Largest text size that fits `w` by `h`, given the text's width at 100 points.
+pub fn fit_size(width_at_100: f32, w: f32, h: f32) -> f32 {
+    if !(width_at_100 > 0.0) { return 24.0 }
+    let by_width = 100.0 * w / width_at_100
+    let size = std.num.min<f32>(by_width, h / 1.25)
+    // Whole points, so dragging the window doesn't make new glyphs for every pixel.
+    std.num.max<f32>(24.0, std.f32.floor(size))
+}
+
+fn restart_timer(mut s: State) {
+    s.until = if s.awake && s.timer > 0 { s.epoch + s.timer * 60 } else { 0 }
+}
+
+/// Asks macOS for what `s` says. If it refuses, sleep stays allowed and the app says so.
+fn apply(mut s: State) needs { Mac } {
+    let mode: u32 = if !s.awake { 0 } else if s.screen { 2 } else { 1 }
+    s.refused = Mac.awake(mode) == 0
+    if s.refused {
+        let _ = Mac.awake(0)
+        s.awake = false
+    }
+    restart_timer(mut s)
+}
+
+pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    s.epoch = Mac.epoch()
+    match msg {
+        .Tick => {
+            s.now = unpack(Mac.local())
+            if s.until > 0 && s.epoch >= s.until {
+                s.awake = false
+                apply(mut s)
+            }
+            // Wake just after the next second starts, so the clock never drifts.
+            cmds.after(std.time.millis(1005 - std.num.min<u64>(s.now.ms, 999).to_i64()), .Tick)
+        }
+        .Awake => { s.awake = !s.awake; apply(mut s) }
+        .Screen => {
+            s.screen = !s.screen
+            if s.awake {
+                let until = s.until
+                apply(mut s)
+                if s.awake { s.until = until }
+            }
+        }
+        .Timer => {
+            let next: u64 = 0
+            for i in 0..TIMERS.len() { if TIMERS[i] == s.timer { next = (i + 1) % TIMERS.len() } }
+            s.timer = TIMERS[next]
+            restart_timer(mut s)
+        }
+        .Hours => s.h24 = !s.h24
+        .Seconds => s.seconds = !s.seconds
+        .Fullscreen => cmds.fullscreen()
+    }
+}
+
+fn letter(mut v: ui.View<Msg>, ch: u32, msg: Msg) { v.key(.Char { ch }, ui.Mods {}, msg) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let amber = ui.Color.from_rgb(0xffb020, 1.0)
+    let w = v.width()
+    let h = v.height()
+    let time = time_text(s.now, s.h24, s.seconds)
+    // Measured with every digit an 8, so the size stays put as the time changes.
+    let widest = if s.seconds { "88:88:88" } else { "88:88" }
+    let at_100 = v.measure_text(widest, ui.Font.sized(100.0, ui.FACE_TABULAR_MONO))
+    let size = fit_size(at_100, w - 64.0, h - 190.0)
+
+    let root = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 1.0)), pad: ui.Insets.all(24.0) })
+    let big = v.style(ui.Style {
+        font: ui.Font.aligned(size, ui.FACE_TABULAR_MONO, .Center)
+        color: .Some(if s.awake { amber } else { t.text })
+    })
+    let date = v.style(ui.Style { font: ui.Font.aligned(24.0, ui.FACE_MEDIUM, .Center), color: .Some(t.muted) })
+    let note = v.style(ui.Style {
+        font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center)
+        color: .Some(if s.awake { amber } else { t.subtle })
+    })
+    let plain = ui.kit.ButtonStyle { size: .Md, radius: 8.0 }
+    // The kit's filled button is red, which looks like an error, so this one is drawn to match the clock.
+    let awake_on = v.style(ui.Style {
+        font: ui.Font.aligned(plain.size.metrics().font_pt, ui.FACE_MEDIUM, .Center)
+        color: .Some(ui.Color.from_rgb(0x1a1000, 1.0)), bg: .Some(amber)
+        hover_bg: .Some(ui.Color.from_rgb(0xffc35c, 1.0)), pressed_bg: .Some(ui.Color.from_rgb(0xe09400, 1.0))
+        pad: plain.size.metrics().pad, radius: plain.radius
+    })
+
+    letter(mut v, 97, .Awake)
+    letter(mut v, 100, .Screen)
+    letter(mut v, 116, .Timer)
+    letter(mut v, 104, .Hours)
+    letter(mut v, 115, .Seconds)
+    letter(mut v, 102, .Fullscreen)
+
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, align: .Center, style: root }) { mut v =>
+        v.space()
+        v.text("time", time, big)
+        v.text("date", date_text(s.now, s.h24), date)
+        v.space()
+        v.text("status", status_text(s), note)
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if s.awake { v.button_box("awake", "Let Mac sleep", .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
+            else { ui.kit.button(mut v, "awake", "Keep awake", plain, .Dark, .Awake) }
+            ui.kit.button(mut v, "screen", if s.screen { "Screen stays on" } else { "Screen can sleep" }, plain, .Dark, .Screen)
+            ui.kit.button(mut v, "timer", timer_text(s.timer), plain, .Dark, .Timer)
+            ui.kit.button(mut v, "hours", if s.h24 { "24 hour" } else { "12 hour" }, plain, .Dark, .Hours)
+            ui.kit.button(mut v, "seconds", if s.seconds { "Hide seconds" } else { "Show seconds" }, plain, .Dark, .Seconds)
+            ui.kit.button(mut v, "full", "Full screen", plain, .Dark, .Fullscreen)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, MacC, Mac.Live } {
+        let win = ui.Window.open(1000.0, 520.0, "Big Clock", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+        if !win.is_open() { return 2 }
+        defer win.close()
+        let scene = ui.Scene.new<Msg>(1000.0, 520.0)
+        let s = State {}
+        // The first tick sets the time and schedules the next one.
+        ui.dispatch_with(mut scene, mut s, .Tick, draw) { mut s, move msg, move cmds =>
+            update(mut s, msg, mut cmds)
+            move cmds
+        }
+        win.run_with(mut scene, mut s, 16, draw) { mut s, move msg, move cmds =>
+            update(mut s, msg, mut cmds)
+            move cmds
+        }
+        let _ = Mac.awake(0)
+        0
+    }
+}

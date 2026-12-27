@@ -1,0 +1,95 @@
+namespace big_clock
+
+/// A Mac whose clock reads a fixed time and which accepts or refuses to stay awake.
+layer Mac.Fake(epoch_now: u64, packed: u64, accepts: bool): Mac {
+    fn epoch() -> u64 { epoch_now }
+    fn local() -> u64 { packed }
+    fn awake(mode: u32) -> u32 { if accepts || mode == 0 { 1 } else { 0 } }
+}
+
+fn send(mut s: State, msg: Msg) -> u64 needs { Mac } {
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, msg, mut cmds)
+    cmds.len()
+}
+
+test "times read correctly around midnight and noon" {
+    assert time_text(Stamp { hour: 0, min: 5, sec: 9 }, false, true) == "12:05:09"
+    assert time_text(Stamp { hour: 12 }, false, false) == "12:00"
+    assert time_text(Stamp { hour: 23, min: 59 }, false, false) == "11:59"
+    assert time_text(Stamp { hour: 0, min: 5 }, true, false) == "00:05"
+    assert date_text(Stamp { hour: 0, weekday: 6, day: 26, month: 11 }, false) == "AM  ·  Saturday, December 26"
+    assert date_text(Stamp { hour: 12, weekday: 0, day: 1, month: 0 }, true) == "Sunday, January 1"
+}
+
+test "the real C clock gives a possible time" {
+    provide { MacC, Mac.Live } {
+        let t = unpack(Mac.local())
+        assert t.sec < 60 && t.min < 60 && t.hour < 24 && t.weekday < 7
+        assert t.day >= 1 && t.day <= 31 && t.month < 12 && t.ms < 1000
+        assert Mac.epoch() > 1700000000
+    }
+}
+
+test "every tick schedules exactly one more" {
+    provide { Mac.Fake(1000, 59 | 999 << 29, true) } {
+        let s = State {}
+        assert send(mut s, .Tick) == 1
+        assert s.now.sec == 59 && s.now.ms == 999
+        assert send(mut s, .Awake) == 0
+    }
+}
+
+test "the timer lets the Mac sleep when it runs out" {
+    let s = State { timer: 30 }
+    provide { Mac.Fake(1000, 0, true) } { let _ = send(mut s, .Awake) }
+    assert s.awake && s.until == 2800
+    assert status_text(s) == "Keeping your Mac and screen awake  ·  30 min left"
+    provide { Mac.Fake(2799, 0, true) } { let _ = send(mut s, .Tick) }
+    assert s.awake
+    provide { Mac.Fake(2799, 0, true) } { let _ = send(mut s, .Screen) }
+    assert s.awake && !s.screen && s.until == 2800
+    provide { Mac.Fake(2800, 0, true) } { let _ = send(mut s, .Tick) }
+    assert !s.awake && s.until == 0
+}
+
+test "a refusal is shown, not hidden" {
+    provide { Mac.Fake(1000, 0, false) } {
+        let s = State {}
+        let _ = send(mut s, .Awake)
+        assert !s.awake && s.refused
+        assert status_text(s) == "Couldn't keep this computer awake"
+    }
+}
+
+test "timer choices go round and time left rounds up" {
+    provide { Mac.Fake(1000, 0, true) } {
+        let s = State {}
+        for want in [30u64, 60, 120, 240, 0] {
+            let _ = send(mut s, .Timer)
+            assert s.timer == want
+        }
+    }
+    assert left_text(61) == "2 min left"
+    assert left_text(7200) == "2 h 00 min left"
+}
+
+test "the clock grows with the window and everything stays inside it" {
+    for size in [(700.0f32, 320.0f32), (1000.0, 520.0), (1920.0, 1080.0)] {
+        let (w, h) = size
+        let win = ui.Window.headless(ui.tokens.Theme.Dark)
+        let scene = ui.Scene.open<Msg>(64, w, h)
+        scene.prefer(.Instant)
+        let s = State { now: Stamp { hour: 22, min: 48, sec: 38 } }
+        let _ = scene.step_with(s, mut win, ui.OutlineText {}, draw)
+        scene.invalidate()
+        let _ = scene.step_with(s, mut win, ui.OutlineText {}, draw)
+        let root = ui.key("root")
+        for name in ["time", "date", "status", "buttons"] {
+            let .Some(r) = scene.rect_of(root.child(name)) else { assert false; return }
+            assert r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h
+        }
+    }
+    assert fit_size(500.0, 1000.0, 1000.0) == 200.0
+    assert fit_size(500.0, 1000.0, 125.0) == 100.0
+}
