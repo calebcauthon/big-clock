@@ -1,13 +1,13 @@
 namespace big_clock
 
-/// A Mac whose clock reads a fixed time and which accepts or refuses to stay awake.
-layer Mac.Fake(epoch_now: u64, packed: u64, accepts: bool): Mac {
+/// A computer whose clock reads a fixed time and which accepts or refuses to stay awake.
+layer Computer.Fake(epoch_now: u64, packed: u64, accepts: bool): Computer {
     fn epoch() -> u64 { epoch_now }
     fn local() -> u64 { packed }
     fn awake(mode: u32) -> u32 { if accepts || mode == 0 { 1 } else { 0 } }
 }
 
-fn send(mut s: State, msg: Msg) -> u64 needs { Mac } {
+fn send(mut s: State, msg: Msg) -> u64 needs { Computer } {
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, msg, mut cmds)
     cmds.len()
@@ -23,16 +23,16 @@ test "times read correctly around midnight and noon" {
 }
 
 test "the real C clock gives a possible time" {
-    provide { MacC, Mac.Live } {
-        let t = unpack(Mac.local())
+    provide { ComputerC, Computer.Live } {
+        let t = unpack(Computer.local())
         assert t.sec < 60 && t.min < 60 && t.hour < 24 && t.weekday < 7
         assert t.day >= 1 && t.day <= 31 && t.month < 12 && t.ms < 1000
-        assert Mac.epoch() > 1700000000
+        assert Computer.epoch() > 1700000000
     }
 }
 
 test "every tick schedules exactly one more" {
-    provide { Mac.Fake(1000, 59 | 999 << 29, true) } {
+    provide { Computer.Fake(1000, 59 | 999 << 29, true) } {
         let s = State {}
         assert send(mut s, .Tick) == 1
         assert s.now.sec == 59 && s.now.ms == 999
@@ -40,21 +40,21 @@ test "every tick schedules exactly one more" {
     }
 }
 
-test "the timer lets the Mac sleep when it runs out" {
+test "the timer lets the computer sleep when it runs out" {
     let s = State { timer: 30 }
-    provide { Mac.Fake(1000, 0, true) } { let _ = send(mut s, .Awake) }
+    provide { Computer.Fake(1000, 0, true) } { let _ = send(mut s, .Awake) }
     assert s.awake && s.until == 2800
-    assert status_text(s) == "Keeping your Mac and screen awake  ·  30 min left"
-    provide { Mac.Fake(2799, 0, true) } { let _ = send(mut s, .Tick) }
+    assert status_text(s) == "Keeping your ${computer()} and screen awake  ·  30 min left"
+    provide { Computer.Fake(2799, 0, true) } { let _ = send(mut s, .Tick) }
     assert s.awake
-    provide { Mac.Fake(2799, 0, true) } { let _ = send(mut s, .Screen) }
+    provide { Computer.Fake(2799, 0, true) } { let _ = send(mut s, .Screen) }
     assert s.awake && !s.screen && s.until == 2800
-    provide { Mac.Fake(2800, 0, true) } { let _ = send(mut s, .Tick) }
+    provide { Computer.Fake(2800, 0, true) } { let _ = send(mut s, .Tick) }
     assert !s.awake && s.until == 0
 }
 
 test "a refusal is shown, not hidden" {
-    provide { Mac.Fake(1000, 0, false) } {
+    provide { Computer.Fake(1000, 0, false) } {
         let s = State {}
         let _ = send(mut s, .Awake)
         assert !s.awake && s.refused
@@ -63,7 +63,7 @@ test "a refusal is shown, not hidden" {
 }
 
 test "timer choices go round and time left rounds up" {
-    provide { Mac.Fake(1000, 0, true) } {
+    provide { Computer.Fake(1000, 0, true) } {
         let s = State {}
         for want in [30u64, 60, 120, 240, 0] {
             let _ = send(mut s, .Timer)

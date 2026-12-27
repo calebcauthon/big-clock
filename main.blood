@@ -1,22 +1,22 @@
-/// A clock that fills its window and can keep the Mac awake, like `caffeinate`.
+/// A clock that fills its window and can keep the computer awake, like `caffeinate` on a Mac.
 namespace big_clock
 
 /// What the app needs from the computer. Tests swap in a fake one.
-service Mac {
+service Computer {
     fn epoch() -> u64
     fn local() -> u64
-    /// 0 allows sleep, 1 keeps the Mac awake, 2 keeps the screen on too. Returns 0 if refused.
+    /// 0 allows sleep, 1 keeps the computer awake, 2 keeps the screen on too. Returns 0 if refused.
     fn awake(mode: u32) -> u32
 }
 
-layer Mac.Live: Mac needs { MacC } {
-    fn epoch() -> u64 { MacC.epoch() }
-    fn local() -> u64 { MacC.local() }
-    fn awake(mode: u32) -> u32 { MacC.awake(mode) }
+layer Computer.Live: Computer needs { ComputerC } {
+    fn epoch() -> u64 { ComputerC.epoch() }
+    fn local() -> u64 { ComputerC.local() }
+    fn awake(mode: u32) -> u32 { ComputerC.awake(mode) }
 }
 
-/// The C functions in `mac.c`.
-extern service MacC {
+/// The C functions in `computer.c`.
+extern service ComputerC {
     fn epoch() -> u64 = "big_clock_epoch"
     fn local() -> u64 = "big_clock_local"
     fn awake(mode: u32) -> u32 = "big_clock_awake"
@@ -78,10 +78,15 @@ pub fn left_text(secs: u64) -> str {
     if mins < 60 { "$mins min left" } else { "${mins / 60} h ${two(mins % 60)} min left" }
 }
 
+/// What people call this kind of computer.
+pub fn computer() -> str {
+    match std.os.target() { .MacOs => "Mac", .Windows => "PC", _ => "computer" }
+}
+
 pub fn status_text(s: State) -> str {
     if s.refused { return "Couldn't keep this computer awake" }
-    if !s.awake { return "Your Mac can sleep as usual" }
-    let what = if s.screen { "Keeping your Mac and screen awake" } else { "Keeping your Mac awake, screen can sleep" }
+    if !s.awake { return "Your ${computer()} can sleep as usual" }
+    let what = if s.screen { "Keeping your ${computer()} and screen awake" } else { "Keeping your ${computer()} awake, screen can sleep" }
     if s.until == 0 { what } else { "$what  ·  ${left_text(s.until.saturating_sub(s.epoch))}" }
 }
 
@@ -103,22 +108,22 @@ fn restart_timer(mut s: State) {
     s.until = if s.awake && s.timer > 0 { s.epoch + s.timer * 60 } else { 0 }
 }
 
-/// Asks macOS for what `s` says. If it refuses, sleep stays allowed and the app says so.
-fn apply(mut s: State) needs { Mac } {
+/// Asks the system for what `s` says. If it refuses, sleep stays allowed and the app says so.
+fn apply(mut s: State) needs { Computer } {
     let mode: u32 = if !s.awake { 0 } else if s.screen { 2 } else { 1 }
-    s.refused = Mac.awake(mode) == 0
+    s.refused = Computer.awake(mode) == 0
     if s.refused {
-        let _ = Mac.awake(0)
+        let _ = Computer.awake(0)
         s.awake = false
     }
     restart_timer(mut s)
 }
 
-pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac } {
-    s.epoch = Mac.epoch()
+pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Computer } {
+    s.epoch = Computer.epoch()
     match msg {
         .Tick => {
-            s.now = unpack(Mac.local())
+            s.now = unpack(Computer.local())
             if s.until > 0 && s.epoch >= s.until {
                 s.awake = false
                 apply(mut s)
@@ -193,7 +198,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.space()
         v.text("status", status_text(s), note)
         v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            if s.awake { v.button_box("awake", "Let Mac sleep", .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
+            if s.awake { v.button_box("awake", "Let ${computer()} sleep", .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
             else { ui.kit.button(mut v, "awake", "Keep awake", plain, .Dark, .Awake) }
             ui.kit.button(mut v, "screen", if s.screen { "Screen stays on" } else { "Screen can sleep" }, plain, .Dark, .Screen)
             ui.kit.button(mut v, "timer", timer_text(s.timer), plain, .Dark, .Timer)
@@ -205,7 +210,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, MacC, Mac.Live } {
+    provide { ui.WindowHost, ComputerC, Computer.Live } {
         let win = ui.Window.open(1000.0, 520.0, "Big Clock", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
         if !win.is_open() { return 2 }
         defer win.close()
@@ -220,7 +225,7 @@ pub fn main() -> u8 {
             update(mut s, msg, mut cmds)
             move cmds
         }
-        let _ = Mac.awake(0)
+        let _ = Computer.awake(0)
         0
     }
 }

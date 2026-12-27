@@ -4,9 +4,12 @@ Package {
     entry: "big_clock.main"
     toolchain: "0.0.24"
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+    windows: Windows { product: "Big Clock", description: "Big Clock" }
     ffi: Ffi {
         symbols: ["big_clock_*"]
-        common: Link { c_sources: ["mac.c"] }
+        common: Link { c_sources: ["computer.c"] }
         macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
+        // Without this, Windows opens a console behind the clock.
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
 }

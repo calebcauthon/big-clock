@@ -8,3 +8,9 @@
 *.obj
 /big_clock
 Big Clock.app/
+/big-clock-linux/
+install.sh
+install.ps1
+/smoke/
+/wgpu-linux-x86_64-release.zip
+/big-clock-linux.tar.gz

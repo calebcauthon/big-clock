@@ -1,0 +1,97 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.24"
+  BLOOD_INSTALL: https://github.com/anomalyco/blood/raw/v0.0.24/tools/install
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          curl.exe -fsSLO "$env:BLOOD_INSTALL/install.ps1"
+          ./install.ps1 -Version $env:BLOOD_VERSION
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - name: Test
+        shell: pwsh
+        run: |
+          blood pkg fetch; if ($LASTEXITCODE) { exit 1 }
+          blood check; if ($LASTEXITCODE) { exit 1 }
+          blood test; if ($LASTEXITCODE) { exit 1 }
+      - name: Build
+        shell: pwsh
+        run: ./make-windows.ps1
+      - name: Open it and keep the PC awake
+        shell: pwsh
+        run: ./.github/smoke/windows.ps1
+      - uses: actions/upload-artifact@v7
+        with: { name: Big Clock for Windows, path: Big Clock.exe, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots-windows, path: smoke/ }
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_CC: clang-19
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood and libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy clang-19 lld-19 patchelf unzip libwayland-dev libxkbcommon-dev libxcb1-dev \
+            libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            xvfb xdotool imagemagick mesa-vulkan-drivers dbus python3-dbus python3-gi fonts-inter
+          curl -fsSLO https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu-linux-x86_64-release.zip" | sha256sum -c
+          sudo unzip -q wgpu-linux-x86_64-release.zip 'include/*' lib/libwgpu_native.so -d /usr/local
+          curl -fsSLO "$BLOOD_INSTALL/install.sh"
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: blood pkg fetch && blood check && blood test
+      - name: Build
+        run: ./make-linux.sh
+      - name: Open it and keep the computer awake
+        run: |
+          sudo rm -f /usr/local/lib/libwgpu_native.so # Make sure the bundled copy is the one used.
+          sudo xvfb-run -a -s "-screen 0 1000x520x24" dbus-run-session -- .github/smoke/linux.sh
+      - run: tar -czf big-clock-linux.tar.gz big-clock-linux
+      - uses: actions/upload-artifact@v7
+        with: { name: Big Clock for Linux, path: big-clock-linux.tar.gz, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots-linux, path: smoke/ }
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        run: |
+          curl -fsSLO "$BLOOD_INSTALL/install.sh"
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: blood pkg fetch && blood check && blood test
+      - name: Build
+        run: ./make-app.sh
+      - name: Open it and keep the Mac awake
+        run: .github/smoke/mac.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots-mac, path: smoke/ }
