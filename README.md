@@ -8,10 +8,10 @@ A big clock that can also keep your computer awake, like `caffeinate` on a Mac. 
 
 ## Download
 
-Open the newest passing run on `main` under [Actions](https://github.com/calebcauthon/big-clock/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) and scroll down to **Artifacts**. You need to be signed in to GitHub, and GitHub deletes the files after 90 days.
+Get the newest version from [Releases](https://github.com/calebcauthon/big-clock/releases/latest).
 
 - **Windows 10 or 11:** unzip it and open `Big Clock.exe`. It isn't signed, so Windows may warn you the first time. If it says `VCRUNTIME140.dll` is missing, install [Microsoft's Visual C++ files](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Linux:** unzip it, unpack `big-clock-linux.tar.gz` and run `big-clock-linux/big-clock`. It needs a Vulkan graphics driver and a system about as new as Ubuntu 24.04 (glibc 2.38).
+- **Linux:** unpack it and run `big-clock-linux/big-clock`. It needs a Vulkan graphics driver and a system about as new as Ubuntu 24.04 (glibc 2.38).
 - **Mac:** build it yourself, as below.
 
 Both downloads are for 64-bit Intel and AMD processors.
