@@ -90,9 +90,22 @@ pub fn status_text(s: State) -> str {
     if s.until == 0 { what } else { "$what  ·  ${left_text(s.until.saturating_sub(s.epoch))}" }
 }
 
-fn timer_text(minutes: u64) -> str {
-    if minutes == 0 { "No time limit" } else if minutes < 60 { "For $minutes min" }
-    else if minutes == 60 { "For 1 hour" } else { "For ${minutes / 60} hours" }
+fn limit_text(minutes: u64) -> str {
+    if minutes == 0 { "None" } else if minutes < 60 { "$minutes min" }
+    else if minutes == 60 { "1 hour" } else { "${minutes / 60} hours" }
+}
+
+/// What a setting's button says: its name, then how it is set now, never what pressing it would do.
+pub fn button_text(s: State, setting: Msg) -> str {
+    match setting {
+        .Awake => if s.awake { "Keep awake: On" } else { "Keep awake: Off" }
+        .Screen => if s.screen { "Screen too: Yes" } else { "Screen too: No" }
+        .Timer => "Time limit: ${limit_text(s.timer)}"
+        .Hours => if s.h24 { "Clock: 24 hour" } else { "Clock: 12 hour" }
+        .Seconds => if s.seconds { "Seconds: On" } else { "Seconds: Off" }
+        .Fullscreen => "Full screen"
+        .Tick => ""
+    }
 }
 
 /// Largest text size that fits `w` by `h`, given the text's width at 100 points.
@@ -175,7 +188,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center)
         color: .Some(if s.awake { amber } else { t.subtle })
     })
-    let plain = ui.kit.ButtonStyle { size: .Md, radius: 8.0 }
+    // Smaller buttons in a narrow window, so no setting is cut off.
+    let plain = ui.kit.ButtonStyle { size: if w < 800.0 { .Sm } else { .Md }, radius: 8.0 }
     // The kit's filled button is red, which looks like an error, so this one is drawn to match the clock.
     let awake_on = v.style(ui.Style {
         font: ui.Font.aligned(plain.size.metrics().font_pt, ui.FACE_MEDIUM, .Center)
@@ -198,13 +212,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.space()
         v.text("status", status_text(s), note)
         v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            if s.awake { v.button_box("awake", "Let ${computer()} sleep", .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
-            else { ui.kit.button(mut v, "awake", "Keep awake", plain, .Dark, .Awake) }
-            ui.kit.button(mut v, "screen", if s.screen { "Screen stays on" } else { "Screen can sleep" }, plain, .Dark, .Screen)
-            ui.kit.button(mut v, "timer", timer_text(s.timer), plain, .Dark, .Timer)
-            ui.kit.button(mut v, "hours", if s.h24 { "24 hour" } else { "12 hour" }, plain, .Dark, .Hours)
-            ui.kit.button(mut v, "seconds", if s.seconds { "Hide seconds" } else { "Show seconds" }, plain, .Dark, .Seconds)
-            ui.kit.button(mut v, "full", "Full screen", plain, .Dark, .Fullscreen)
+            if s.awake { v.button_box("awake", button_text(s, .Awake), .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
+            else { ui.kit.button(mut v, "awake", button_text(s, .Awake), plain, .Dark, .Awake) }
+            ui.kit.button(mut v, "screen", button_text(s, .Screen), plain, .Dark, .Screen)
+            ui.kit.button(mut v, "timer", button_text(s, .Timer), plain, .Dark, .Timer)
+            ui.kit.button(mut v, "hours", button_text(s, .Hours), plain, .Dark, .Hours)
+            ui.kit.button(mut v, "seconds", button_text(s, .Seconds), plain, .Dark, .Seconds)
+            ui.kit.button(mut v, "full", button_text(s, .Fullscreen), plain, .Dark, .Fullscreen)
         }
     }
 }

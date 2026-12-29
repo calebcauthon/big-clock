@@ -74,13 +74,33 @@ test "timer choices go round and time left rounds up" {
     assert left_text(7200) == "2 h 00 min left"
 }
 
+test "buttons say how things are set now" {
+    provide { Computer.Fake(1000, 0, true) } {
+        let s = State {}
+        assert button_text(s, .Awake) == "Keep awake: Off" && button_text(s, .Screen) == "Screen too: Yes"
+        assert button_text(s, .Timer) == "Time limit: None"
+        for msg in [Msg.Awake, .Screen, .Timer, .Hours, .Seconds] {
+            let before = button_text(s, msg)
+            let _ = send(mut s, msg)
+            assert button_text(s, msg) != before
+        }
+        assert button_text(s, .Awake) == "Keep awake: On" && button_text(s, .Screen) == "Screen too: No"
+        assert button_text(s, .Timer) == "Time limit: 30 min"
+    }
+    provide { Computer.Fake(1000, 0, false) } {
+        let s = State {}
+        let _ = send(mut s, .Awake)
+        assert button_text(s, .Awake) == "Keep awake: Off"
+    }
+}
+
 test "the clock grows with the window and everything stays inside it" {
     for size in [(700.0f32, 320.0f32), (1000.0, 520.0), (1920.0, 1080.0)] {
         let (w, h) = size
         let win = ui.Window.headless(ui.tokens.Theme.Dark)
         let scene = ui.Scene.open<Msg>(64, w, h)
         scene.prefer(.Instant)
-        let s = State { now: Stamp { hour: 22, min: 48, sec: 38 } }
+        let s = State { now: Stamp { hour: 22, min: 48, sec: 38 }, timer: 120 }
         let _ = scene.step_with(s, mut win, ui.OutlineText {}, draw)
         scene.invalidate()
         let _ = scene.step_with(s, mut win, ui.OutlineText {}, draw)
