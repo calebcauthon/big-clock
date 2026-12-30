@@ -94,6 +94,16 @@ test "buttons say how things are set now" {
     }
 }
 
+test "only settings that are on light up" {
+    provide { Computer.Fake(1000, 0, true) } {
+        let s = State {}
+        assert !is_on(s, .Awake) && is_on(s, .Screen) && !is_on(s, .Timer) && is_on(s, .Seconds)
+        for msg in [Msg.Awake, .Screen, .Timer, .Hours, .Seconds] { let _ = send(mut s, msg) }
+        assert is_on(s, .Awake) && !is_on(s, .Screen) && is_on(s, .Timer) && !is_on(s, .Seconds)
+        assert !is_on(s, .Hours) && !is_on(s, .Fullscreen)
+    }
+}
+
 test "the clock grows with the window and everything stays inside it" {
     for size in [(700.0f32, 320.0f32), (1000.0, 520.0), (1920.0, 1080.0)] {
         let (w, h) = size

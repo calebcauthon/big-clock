@@ -20,7 +20,8 @@ fi
 APP="Big Clock.app"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/$APP/Contents/MacOS"
+mkdir -p "$STAGE/$APP/Contents/MacOS" "$STAGE/$APP/Contents/Resources"
+cp icon/icon.icns "$STAGE/$APP/Contents/Resources/"
 "$BLOOD" build big_clock.main -o "$STAGE/$APP/Contents/MacOS/big-clock"
 cat > "$STAGE/$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,6 +30,7 @@ cat > "$STAGE/$APP/Contents/Info.plist" <<'P'
     <key>CFBundleName</key><string>Big Clock</string>
     <key>CFBundleIdentifier</key><string>local.big-clock</string>
     <key>CFBundleExecutable</key><string>big-clock</string>
+    <key>CFBundleIconFile</key><string>icon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>

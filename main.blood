@@ -108,6 +108,17 @@ pub fn button_text(s: State, setting: Msg) -> str {
     }
 }
 
+/// Whether a setting's button is lit. The clock style and full screen are never on or off.
+pub fn is_on(s: State, setting: Msg) -> bool {
+    match setting {
+        .Awake => s.awake
+        .Screen => s.screen
+        .Timer => s.timer > 0
+        .Seconds => s.seconds
+        _ => false
+    }
+}
+
 /// Largest text size that fits `w` by `h`, given the text's width at 100 points.
 pub fn fit_size(width_at_100: f32, w: f32, h: f32) -> f32 {
     if !(width_at_100 > 0.0) { return 24.0 }
@@ -190,8 +201,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     })
     // Smaller buttons in a narrow window, so no setting is cut off.
     let plain = ui.kit.ButtonStyle { size: if w < 800.0 { .Sm } else { .Md }, radius: 8.0 }
-    // The kit's filled button is red, which looks like an error, so this one is drawn to match the clock.
-    let awake_on = v.style(ui.Style {
+    // The kit's filled button is red, which looks like an error, so lit buttons are drawn to match the clock.
+    let lit = v.style(ui.Style {
         font: ui.Font.aligned(plain.size.metrics().font_pt, ui.FACE_MEDIUM, .Center)
         color: .Some(ui.Color.from_rgb(0x1a1000, 1.0)), bg: .Some(amber)
         hover_bg: .Some(ui.Color.from_rgb(0xffc35c, 1.0)), pressed_bg: .Some(ui.Color.from_rgb(0xe09400, 1.0))
@@ -212,13 +223,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.space()
         v.text("status", status_text(s), note)
         v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            if s.awake { v.button_box("awake", button_text(s, .Awake), .Hug, .Fixed(plain.size.metrics().h), awake_on, .Awake) }
-            else { ui.kit.button(mut v, "awake", button_text(s, .Awake), plain, .Dark, .Awake) }
-            ui.kit.button(mut v, "screen", button_text(s, .Screen), plain, .Dark, .Screen)
-            ui.kit.button(mut v, "timer", button_text(s, .Timer), plain, .Dark, .Timer)
-            ui.kit.button(mut v, "hours", button_text(s, .Hours), plain, .Dark, .Hours)
-            ui.kit.button(mut v, "seconds", button_text(s, .Seconds), plain, .Dark, .Seconds)
-            ui.kit.button(mut v, "full", button_text(s, .Fullscreen), plain, .Dark, .Fullscreen)
+            let buttons = [("awake", Msg.Awake), ("screen", .Screen), ("timer", .Timer), ("hours", .Hours), ("seconds", .Seconds), ("full", .Fullscreen)]
+            for i in 0..buttons.len() {
+                let (key, msg) = buttons[i]
+                let text = button_text(s, msg)
+                if is_on(s, msg) { v.button_box(key, text, .Hug, .Fixed(plain.size.metrics().h), lit, msg) }
+                else { ui.kit.button(mut v, key, text, plain, .Dark, msg) }
+            }
         }
     }
 }
